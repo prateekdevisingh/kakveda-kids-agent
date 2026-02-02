@@ -55,7 +55,13 @@ ALLOWED_TOPICS = [
     "alphabets", "rhymes", "stories", "body parts", "family", "friends",
     "weather", "seasons", "days", "months", "greetings", "manners",
     "vehicles", "nature", "birds", "flowers", "food", "toys", "games",
-    "music", "dance", "art", "craft", "science basics", "space basics"
+    "music", "dance", "art", "craft", "science basics", "space basics",
+    "sky", "sun", "moon", "stars", "rainbow", "rain", "clouds",
+    "hello", "hi", "learn", "teach", "name", "what", "why", "how",
+    "apple", "banana", "mango", "orange", "carrot", "potato",
+    "dog", "cat", "elephant", "lion", "tiger", "monkey", "parrot",
+    "red", "blue", "green", "yellow", "pink", "purple", "orange",
+    "one", "two", "three", "four", "five", "count", "counting"
 ]
 
 # Blocked keywords (adult/inappropriate content)
@@ -238,32 +244,76 @@ def get_fallback_response(question: str, child_name: str, topics: List[str]) -> 
     
     question_lower = question.lower()
     
+    # Birds questions
+    if any(word in question_lower for word in ["bird", "birds", "parrot", "sparrow", "crow", "eagle", "peacock", "pigeon"]):
+        return f"Birds are amazing, {child_name}! 🐦 Here are some birds: Sparrow goes 'chirp chirp', Parrot can talk and is colorful, Peacock has beautiful feathers, Crow is black and clever, and Eagle flies high in the sky! Which bird do you like most?"
+    
+    # Sky questions
+    if any(word in question_lower for word in ["sky", "blue sky", "why sky"]):
+        return f"Great question, {child_name}! 🌤️ The sky looks blue because sunlight bounces off tiny bits in the air! During sunset, it turns orange and pink. At night, we see twinkling stars! Isn't the sky magical?"
+    
     # Color questions
-    if any(word in question_lower for word in ["color", "colour", "red", "blue", "green", "yellow"]):
-        return f"Great question, {child_name}! 🌈 Colors are everywhere! Red is like apples and strawberries. Blue is like the sky and ocean. Yellow is like the sun and bananas! What's your favorite color?"
+    if any(word in question_lower for word in ["color", "colour", "red", "blue", "green", "yellow", "rainbow"]):
+        return f"Great question, {child_name}! 🌈 Colors are everywhere! Red is like apples and strawberries. Blue is like the sky and ocean. Yellow is like the sun and bananas! Green is like leaves and grass! What's your favorite color?"
     
     # Animal questions
-    if any(word in question_lower for word in ["animal", "dog", "cat", "bird", "fish", "elephant"]):
-        return f"Wow, you love animals, {child_name}! 🐾 Animals are amazing friends. Dogs say 'woof woof', cats say 'meow', and birds sing beautiful songs! Do you have a favorite animal?"
+    if any(word in question_lower for word in ["animal", "dog", "cat", "fish", "elephant", "lion", "tiger", "monkey"]):
+        return f"Wow, you love animals, {child_name}! 🐾 Animals are amazing friends. Dogs say 'woof woof', cats say 'meow', lions roar loudly, and monkeys love bananas! Do you have a favorite animal?"
     
     # Number questions
-    if any(word in question_lower for word in ["number", "count", "how many", "1", "2", "3"]):
+    if any(word in question_lower for word in ["number", "count", "how many", "1", "2", "3", "counting"]):
         return f"Let's count together, {child_name}! 🔢 One, two, three, four, five! Can you count your fingers? You have five on each hand, that makes ten! Great job counting!"
     
     # Alphabet questions
-    if any(word in question_lower for word in ["alphabet", "letter", "abc", "a b c"]):
-        return f"A-B-C is so much fun, {child_name}! 📚 A is for Apple, B is for Ball, C is for Cat! Can you sing the ABC song with me? It's a great way to learn!"
+    if any(word in question_lower for word in ["alphabet", "letter", "abc", "a b c", "letters"]):
+        return f"A-B-C is so much fun, {child_name}! 📚 A is for Apple, B is for Ball, C is for Cat, D is for Dog! Can you sing the ABC song with me? It's a great way to learn!"
     
     # Family questions
-    if any(word in question_lower for word in ["family", "mama", "papa", "mom", "dad", "sister", "brother"]):
+    if any(word in question_lower for word in ["family", "mama", "papa", "mom", "dad", "sister", "brother", "mummy", "daddy"]):
         return f"Family is wonderful, {child_name}! 👨‍👩‍👧 Families love and take care of each other. Mommy, daddy, brothers, sisters - they all make home special! Who is in your family?"
     
     # Weather questions
-    if any(word in question_lower for word in ["weather", "rain", "sun", "cloud", "snow"]):
+    if any(word in question_lower for word in ["weather", "rain", "sun", "cloud", "snow", "sunny", "rainy"]):
         return f"Weather is exciting, {child_name}! ☀️🌧️ Sometimes the sun shines bright, sometimes clouds bring rain for the flowers, and sometimes snow falls like white fluffy blankets! What weather do you like?"
     
+    # Fruits questions
+    if any(word in question_lower for word in ["fruit", "fruits", "apple", "banana", "mango", "orange", "grapes"]):
+        return f"Fruits are yummy and healthy, {child_name}! 🍎🍌 Apples are red and crunchy, bananas are yellow and sweet, mangoes are juicy, and oranges give us vitamin C! What's your favorite fruit?"
+    
+    # Vegetables questions
+    if any(word in question_lower for word in ["vegetable", "vegetables", "carrot", "potato", "tomato", "spinach"]):
+        return f"Vegetables make us strong, {child_name}! 🥕🥬 Carrots help our eyes see better, spinach makes us strong like Popeye, and potatoes are yummy! Do you eat your veggies?"
+    
+    # Body parts questions
+    if any(word in question_lower for word in ["body", "hand", "leg", "eye", "nose", "ear", "head"]):
+        return f"Our body is amazing, {child_name}! 👀 We have two eyes to see, two ears to hear, one nose to smell, one mouth to eat and talk, two hands to hold things, and two legs to run! Can you point to your nose?"
+    
+    # Shapes questions
+    if any(word in question_lower for word in ["shape", "shapes", "circle", "square", "triangle", "rectangle"]):
+        return f"Shapes are fun, {child_name}! 🔵 A circle is like a ball, a square has four equal sides, a triangle has three sides, and a rectangle is like a door! Can you find a circle around you?"
+    
+    # Sun and Moon questions
+    if any(word in question_lower for word in ["sun", "moon", "star", "stars", "night"]):
+        return f"The sky is magical, {child_name}! ☀️🌙 The sun comes out during the day and gives us light and warmth. The moon comes out at night with twinkling stars! Do you like watching the stars?"
+    
+    # Flowers questions
+    if any(word in question_lower for word in ["flower", "flowers", "rose", "sunflower", "lotus"]):
+        return f"Flowers are so pretty, {child_name}! 🌸🌻 Roses smell sweet and come in many colors, sunflowers are big and yellow like the sun, and lotus floats on water! What flower do you like?"
+    
+    # Rhymes questions
+    if any(word in question_lower for word in ["rhyme", "rhymes", "poem", "song", "twinkle"]):
+        return f"Let's sing together, {child_name}! 🎵 Twinkle twinkle little star, how I wonder what you are! Up above the world so high, like a diamond in the sky! Do you know any other rhymes?"
+    
+    # Learn questions
+    if any(word in question_lower for word in ["learn", "teach", "know", "tell me about", "what is"]):
+        return f"I love teaching you, {child_name}! 📖 You can ask me about animals, colors, numbers, alphabets, shapes, or anything! What would you like to learn today?"
+    
+    # Hello/Hi questions
+    if any(word in question_lower for word in ["hello", "hi", "hey", "good morning", "good night"]):
+        return f"Hello, {child_name}! 👋🌟 I'm so happy to talk to you! How are you today? Would you like to learn something fun together?"
+    
     # Default educational response
-    return f"That's a wonderful question, {child_name}! 🌟 I love how curious you are. Learning new things is like going on an adventure! Would you like to learn about animals, colors, or maybe sing a rhyme together?"
+    return f"That's a wonderful question, {child_name}! 🌟 I love how curious you are. Would you like to learn about animals 🐾, birds 🐦, colors 🌈, numbers 🔢, or something else? Just ask me!"
 
 # ============================================================================
 # Parent Alert System
