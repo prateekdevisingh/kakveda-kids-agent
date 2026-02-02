@@ -1,0 +1,24 @@
+version: '3.8'
+
+services:
+  kakveda-kids:
+    build: .
+    ports:
+      - "8120:8120"
+    environment:
+      - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
+      - PARENT_ALERT_WEBHOOK=${PARENT_ALERT_WEBHOOK:-}
+      - PARENT_EMAIL=${PARENT_EMAIL:-}
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  ollama_data:
