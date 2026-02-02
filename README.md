@@ -60,27 +60,73 @@ This starts both Kakveda Kids Agent and Ollama (for LLM responses).
 
 ---
 
-## 🔗 Integration with Kakveda-v1.0
+## 🔗 Integration with Kakveda-v1.0 (For Organizations)
 
-To connect Kakveda Kids Agent with Kakveda's failure intelligence platform:
+This guide explains how organizations can connect their custom agents with Kakveda's failure intelligence platform.
 
-### Step 1: Start Kakveda-v1.0 Services
+### Understanding Docker Networks
+
+When you run `docker-compose up` in a folder, Docker creates a network:
+- **Folder**: `kakveda-v1.0` → **Network**: `kakveda-v10_default`
+- All services in docker-compose share this network
+- External agents must join this network to communicate
+
+### Step 1: Download and Start Kakveda-v1.0
 
 ```bash
-cd /path/to/kakveda/kakveda-v1.0
-docker-compose up -d event-bus gfkb pattern-detector failure-classifier health-scoring dashboard ollama
+# Clone the open-source project
+git clone https://github.com/prateekdevisingh/kakveda.git
+cd kakveda/kakveda-v1.0
+
+# Start all Kakveda services
+docker-compose up -d
 ```
 
-### Step 2: Build Kakveda Kids Agent
+This starts:
+- **Event Bus** (event-bus:8100) - Central event router
+- **GFKB** (gfkb:8101) - Global Failure Knowledge Base
+- **Dashboard** (localhost:8110) - Monitoring UI
+- **Ollama** (ollama:11434) - LLM service
+
+### Step 2: Find the Kakveda Network
 
 ```bash
-cd /path/to/kakveda-kids-agent
+docker network ls | grep kakveda
+# Output: abc123   kakveda-v10_default   bridge   local
+```
+
+### Step 3: Build Your Custom Agent
+
+```bash
+cd /path/to/your-custom-agent
+docker build -t your-agent-name .
+```
+
+### Step 4: Connect Agent to Kakveda Network
+
+```bash
+docker run -d \
+  --name your-agent-name \
+  --network kakveda-v10_default \
+  -p 8122:8120 \
+  -e OLLAMA_URL=http://ollama:11434 \
+  -e EVENT_BUS_URL=http://event-bus:8100 \
+  your-agent-name
+```
+
+**Key Points:**
+- `--network kakveda-v10_default` → Joins Kakveda's Docker network
+- `http://ollama:11434` → Uses service name (not localhost) because they're on same network
+- `http://event-bus:8100` → Sends traces to Kakveda's event bus
+
+### Example: Kakveda Kids Agent
+
+```bash
+# Build
+cd kakveda-kids-agent
 docker build -t kakveda-kids .
-```
 
-### Step 3: Run Kids Agent on Kakveda Network
-
-```bash
+# Run on Kakveda network
 docker run -d \
   --name kakveda-kids-agent \
   --network kakveda-v10_default \
@@ -108,6 +154,67 @@ Open **http://localhost:8110** to see:
 - Child interactions logged as traces
 - Blocked content logged as failures
 - Safety alerts in the system
+
+---
+
+## 🏗️ Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│                     Docker Network: kakveda-v10_default                 │
+│                                                                         │
+│  ┌───────────────────────────────────────────────────────────────────┐  │
+│  │                    KAKVEDA-V1.0 (Open Source)                     │  │
+│  │                                                                   │  │
+│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐   │  │
+│  │  │ Event Bus   │  │    GFKB     │  │   Pattern Detector      │   │  │
+│  │  │ :8100       │  │   :8101     │  │       :8102             │   │  │
+│  │  └──────┬──────┘  └─────────────┘  └─────────────────────────┘   │  │
+│  │         │                                                        │  │
+│  │  ┌──────┴──────┐  ┌─────────────┐  ┌─────────────────────────┐   │  │
+│  │  │  Dashboard  │  │   Ollama    │  │   Health Scoring        │   │  │
+│  │  │ :8110       │  │  :11434     │  │       :8103             │   │  │
+│  │  └─────────────┘  └─────────────┘  └─────────────────────────┘   │  │
+│  └───────────────────────────────────────────────────────────────────┘  │
+│                              │                                          │
+│                              │ Same Docker Network                      │
+│                              ▼                                          │
+│  ┌───────────────────────────────────────────────────────────────────┐  │
+│  │               YOUR ORGANIZATION'S CUSTOM AGENT                    │  │
+│  │                    (e.g., kakveda-kids-agent)                     │  │
+│  │                                                                   │  │
+│  │  ┌─────────────────────────────────────────────────────────────┐  │  │
+│  │  │  • Sends traces to Event Bus (event-bus:8100)               │  │  │
+│  │  │  • Reports failures to GFKB                                 │  │  │
+│  │  │  • Uses Ollama for LLM responses (ollama:11434)             │  │  │
+│  │  │  • Activity visible on Dashboard (localhost:8110)           │  │  │
+│  │  └─────────────────────────────────────────────────────────────┘  │  │
+│  └───────────────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Flow
+
+```
+User Question                    Kakveda Platform
+     │                                 │
+     ▼                                 │
+┌─────────────┐                        │
+│ Your Agent  │                        │
+│  :8120      │                        │
+└──────┬──────┘                        │
+       │                               │
+       ├────────────────────────────────▶ Event Bus (:8100)
+       │   POST /event                 │      │
+       │   {trace_id, question,        │      ▼
+       │    response, status}          │  Dashboard (:8110)
+       │                               │
+       ▼                               │
+┌─────────────┐                        │
+│   Ollama    │◀───────────────────────┘
+│   :11434    │  Uses shared LLM
+└─────────────┘
+```
 
 ---
 
