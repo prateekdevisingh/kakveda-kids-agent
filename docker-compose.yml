@@ -6,14 +6,33 @@ services:
     ports:
       - "8120:8120"
     environment:
-      - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
+      # Publish traces/alerts into the Kakveda stack (event-bus/dashboard).
+      # This compose attaches the agent container to Kakveda's docker network by default.
+      - EVENT_BUS_URL=${EVENT_BUS_URL:-http://event-bus:8100}
+      - DASHBOARD_URL=${DASHBOARD_URL:-http://dashboard:8110}
+
+      # Optional: allow the kids-agent to self-register in the Kakveda dashboard.
+      # Use a Project API key from Dashboard -> Projects -> API Keys.
+      - DASHBOARD_API_KEY=${DASHBOARD_API_KEY:-}
+      - AUTO_REGISTER=${AUTO_REGISTER:-false}
+      - AGENT_NAME=${AGENT_NAME:-kakveda-kids-agent}
+      - AGENT_BASE_URL=${AGENT_BASE_URL:-http://kakveda-kids:8120}
+
+      # Use the local Ollama container for this compose (renamed to avoid clashes with Kakveda's ollama).
+      - OLLAMA_URL=${OLLAMA_URL:-http://kids-ollama:11434}
       - PARENT_ALERT_WEBHOOK=${PARENT_ALERT_WEBHOOK:-}
       - PARENT_EMAIL=${PARENT_EMAIL:-}
+    extra_hosts:
+      # Docker Desktop provides this automatically; on Linux we map it explicitly.
+      - "host.docker.internal:host-gateway"
     depends_on:
-      - ollama
+      - kids-ollama
     restart: unless-stopped
+    networks:
+      - default
+      - kakveda
 
-  ollama:
+  kids-ollama:
     image: ollama/ollama:latest
     # Do not bind to host port 11434 by default.
     # This avoids conflicts when Kakveda (or a local Ollama) already uses 11434.
@@ -22,6 +41,15 @@ services:
       - "11434"
     volumes:
       - ollama_data:/root/.ollama
+    networks:
+      - default
+
+networks:
+  # Kakveda stack network created by kakveda-v1.0 docker-compose.
+  # Ensure Kakveda is up first, or set KAKVEDA_NETWORK_NAME explicitly.
+  kakveda:
+    external: true
+    name: ${KAKVEDA_NETWORK_NAME:-kakveda-v10_default}
 
 volumes:
   ollama_data:
