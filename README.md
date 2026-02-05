@@ -88,6 +88,9 @@ This starts:
 - **Dashboard** (localhost:8110) - Monitoring UI
 - **Ollama** (ollama:11434) - LLM service
 
+> Note: Agent self-registration uses a Kakveda **Project API key**.
+> Create one in the Dashboard: **Projects → API Keys → Create** (copy shown once).
+
 ### Step 2: Find the Kakveda Network
 
 ```bash
@@ -111,6 +114,9 @@ docker run -d \
   -p 8122:8120 \
   -e OLLAMA_URL=http://ollama:11434 \
   -e EVENT_BUS_URL=http://event-bus:8100 \
+  -e DASHBOARD_URL=http://dashboard:8110 \
+  -e DASHBOARD_API_KEY=<project-api-key> \
+  -e AGENT_BASE_URL=http://your-agent-name:8120 \
   your-agent-name
 ```
 
@@ -118,6 +124,8 @@ docker run -d \
 - `--network kakveda-v10_default` → Joins Kakveda's Docker network
 - `http://ollama:11434` → Uses service name (not localhost) because they're on same network
 - `http://event-bus:8100` → Sends traces to Kakveda's event bus
+- `DASHBOARD_API_KEY` → Enables auto-registration so the agent appears in Dashboard → Agents (optional)
+- If you skip the API key, the agent still runs; it just won't auto-register.
 
 ### Example: Kakveda Kids Agent
 
@@ -133,6 +141,9 @@ docker run -d \
   -p 8122:8120 \
   -e OLLAMA_URL=http://ollama:11434 \
   -e EVENT_BUS_URL=http://event-bus:8100 \
+  -e DASHBOARD_URL=http://dashboard:8110 \
+  -e DASHBOARD_API_KEY=<project-api-key> \
+  -e AGENT_BASE_URL=http://kakveda-kids-agent:8120 \
   kakveda-kids
 ```
 
@@ -204,10 +215,10 @@ User Question                    Kakveda Platform
 │  :8120      │                        │
 └──────┬──────┘                        │
        │                               │
-       ├────────────────────────────────▶ Event Bus (:8100)
-       │   POST /event                 │      │
-       │   {trace_id, question,        │      ▼
-       │    response, status}          │  Dashboard (:8110)
+  ├────────────────────────────────▶ Event Bus (:8100)
+  │   POST /publish               │      │
+  │   {topic: "trace.ingested",  │      ▼
+  │    event: {...}}              │  Dashboard (:8110)
        │                               │
        ▼                               │
 ┌─────────────┐                        │
