@@ -15,8 +15,11 @@ services:
 
   ollama:
     image: ollama/ollama:latest
-    ports:
-      - "11434:11434"
+    # Do not bind to host port 11434 by default.
+    # This avoids conflicts when Kakveda (or a local Ollama) already uses 11434.
+    # The kids agent reaches Ollama via the Docker network as `http://ollama:11434`.
+    expose:
+      - "11434"
     volumes:
       - ollama_data:/root/.ollama
 

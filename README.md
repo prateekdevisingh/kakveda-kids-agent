@@ -34,6 +34,9 @@ docker run -p 8120:8120 kakveda-kids
 
 Open: **http://localhost:8120**
 
+> Note: If you run this alongside Kakveda, Ollama may already be running on `localhost:11434`.
+> The kids-agent Docker Compose setup does **not** bind Ollama to the host port by default to avoid port conflicts.
+
 ### Option 2: Python
 
 ```bash
