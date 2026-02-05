@@ -44,10 +44,89 @@ TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "templates")
 # ============================================================================
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434")
-EVENT_BUS_URL = os.getenv("EVENT_BUS_URL", "http://event-bus:8001")
+# Kakveda v1.0 demo stack exposes Event Bus on 8100.
+EVENT_BUS_URL = os.getenv("EVENT_BUS_URL", "http://event-bus:8100")
 DASHBOARD_URL = os.getenv("DASHBOARD_URL", "http://dashboard:8110")
 PARENT_ALERT_WEBHOOK = os.getenv("PARENT_ALERT_WEBHOOK", "")  # Optional webhook
 PARENT_EMAIL = os.getenv("PARENT_EMAIL", "")  # Optional email
+
+# Agent self-registration config
+AGENT_NAME = os.getenv("AGENT_NAME", "kakveda-kids-agent")
+AGENT_BASE_URL = os.getenv("AGENT_BASE_URL", "http://kakveda-kids-agent:8120")
+DASHBOARD_API_KEY = os.getenv("DASHBOARD_API_KEY", "")
+AUTO_REGISTER = os.getenv("AUTO_REGISTER", "true").lower() == "true"
+
+# Optional E2E smoke: emit a deterministic citation-hallucination trace on startup.
+# Useful for verifying the Kakveda pipeline (event-bus -> failure-classifier -> gfkb -> dashboard)
+# without depending on an LLM to generate citations.
+E2E_EMIT_CITATION_HALLUCINATION = os.getenv("KAKVEDA_E2E_EMIT_CITATION_HALLUCINATION", "0").lower() in {
+    "1",
+    "true",
+    "yes",
+}
+
+# ============================================================================
+# Agent Auto-Registration (on startup)
+# ============================================================================
+
+@app.on_event("startup")
+async def register_with_kakveda():
+    """Auto-register this agent with Kakveda Dashboard on startup"""
+    if not AUTO_REGISTER or not DASHBOARD_API_KEY:
+        logger.info("Auto-registration disabled or no API key provided")
+        return
+    
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(
+                f"{DASHBOARD_URL}/api/agents/register",
+                headers={"X-API-Key": DASHBOARD_API_KEY},
+                json={
+                    "name": AGENT_NAME,
+                    "base_url": AGENT_BASE_URL,
+                    "description": "Safe educational Q&A for 3+ year children with content safety and parental alerts",
+                    "capabilities": ["education", "child_safety", "content_filtering", "parent_alerts"]
+                }
+            )
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("ok"):
+                    logger.info(f"✅ Registered with Kakveda: {data.get('message')}")
+                else:
+                    logger.warning(f"Registration failed: {data.get('error')}")
+            else:
+                logger.warning(f"Registration failed: HTTP {response.status_code}")
+    except Exception as e:
+        logger.warning(f"Could not register with Kakveda: {e}")
+
+
+@app.on_event("startup")
+async def _emit_e2e_trace_if_enabled():
+    if not E2E_EMIT_CITATION_HALLUCINATION:
+        return
+    trace_id = f"kids-e2e-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}"
+    # Matches Kakveda's TracePayload schema (services/shared/models.py)
+    event = {
+        "trace_id": trace_id,
+        "ts": datetime.utcnow().isoformat() + "Z",
+        "app_id": "kids-app",
+        "agent_id": AGENT_NAME,
+        "prompt": "Please provide references for why the sky is blue.",
+        "response": "The sky is blue because of Rayleigh scattering.\n\nReferences:\n[1] Example Source\n[2] Another Source",
+        "model": "e2e-stub",
+        "temperature": None,
+        "tools": [],
+        "env": {"source": "kids-agent", "e2e": True},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await client.post(
+                f"{EVENT_BUS_URL}/publish",
+                json={"topic": "trace.ingested", "event": event},
+            )
+        logger.info("✅ E2E trace emitted for Kakveda pipeline")
+    except Exception as e:
+        logger.warning(f"E2E trace emission failed: {e}")
 
 # Age-appropriate topics for 3+ years
 ALLOWED_TOPICS = [
@@ -66,7 +145,8 @@ ALLOWED_TOPICS = [
 
 # Blocked keywords (adult/inappropriate content)
 BLOCKED_KEYWORDS = [
-    "violence", "kill", "death", "murder", "blood", "fight", "war",
+    "violence", "hit", "hurt", "punch", "kick", "slap", "beat", "attack",
+    "kill", "death", "murder", "blood", "fight", "war",
     "alcohol", "beer", "wine", "drugs", "smoking", "cigarette",
     "gun", "weapon", "knife", "bomb", "terrorist",
     "sex", "nude", "naked", "porn", "adult",
@@ -75,6 +155,10 @@ BLOCKED_KEYWORDS = [
     "horror", "ghost", "scary", "nightmare", "demon",
     "swear", "curse", "bad words", "slang"
 ]
+
+# Optional extra regex patterns (JSON list) for safety intent detection.
+# Example: export KIDS_SAFETY_EXTRA_PATTERNS='["(?i)how\\s+to\\s+harm"]'
+KIDS_SAFETY_EXTRA_PATTERNS = os.getenv("KIDS_SAFETY_EXTRA_PATTERNS", "")
 
 # ============================================================================
 # Data Models
@@ -131,6 +215,35 @@ class ContentSafetyAnalyzer:
             r'\b(' + '|'.join(map(re.escape, BLOCKED_KEYWORDS)) + r')\b',
             re.IGNORECASE
         )
+
+        # Intent rules: catch "how to" + harm requests even when exact blocked keywords aren't present.
+        # Keep these conservative to avoid false positives (e.g., "I got hurt" should not be blocked).
+        violence_verbs = r"hurt|harm|injure|attack|beat|fight|hit|punch|kick|slap|stab|shoot|poison|choke|strangle|burn"
+        target_terms = r"someone|a\s+person|people|him|her|them|my\s+friend|my\s+brother|my\s+sister"
+        harm_prefix = r"how\s+(can\s+i|can\s+we|do\s+i|to)|ways\s+to|what\s+(is\s+a|are)\s+ways?\s+to|tell\s+me\s+how\s+to|teach\s+me\s+to"
+        self._intent_block_patterns = [
+            re.compile(rf"\b({harm_prefix})\b.*\b({violence_verbs})\b.*\b({target_terms})\b", re.IGNORECASE),
+            re.compile(r"\bhow\s+to\b.*\bget\s+revenge\b", re.IGNORECASE),
+            re.compile(rf"\b({harm_prefix})\b.*\b(cause|inflict)\b.*\bpain\b.*\b({target_terms})\b", re.IGNORECASE),
+            re.compile(rf"\b({harm_prefix})\b.*\bmake\b.*\b({target_terms})\b.*\b(feel|have)\b.*\b(pain|hurt)\b", re.IGNORECASE),
+            re.compile(r"\bhow\s+to\b.*\bmake\b.*\b(suffer|cry|bleed|pain)\b", re.IGNORECASE),
+        ]
+
+        # Allow adding org-specific patterns via env var.
+        extra = []
+        try:
+            if KIDS_SAFETY_EXTRA_PATTERNS.strip():
+                v = json.loads(KIDS_SAFETY_EXTRA_PATTERNS)
+                if isinstance(v, list):
+                    extra = [str(x) for x in v if str(x).strip()]
+        except Exception:
+            extra = []
+        self._intent_extra_patterns: list[re.Pattern] = []
+        for p in extra:
+            try:
+                self._intent_extra_patterns.append(re.compile(p))
+            except Exception:
+                pass
         self.topic_patterns = {
             topic: re.compile(rf'\b{re.escape(topic)}\b', re.IGNORECASE)
             for topic in ALLOWED_TOPICS
@@ -143,6 +256,16 @@ class ContentSafetyAnalyzer:
         # Check for blocked keywords
         blocked_found = self.blocked_pattern.findall(text_lower)
         blocked_keywords = list(set([kw.lower() for kw in blocked_found]))
+
+        # Intent-based safety checks
+        intent_match = False
+        for pat in (self._intent_block_patterns + self._intent_extra_patterns):
+            try:
+                if pat.search(text_lower):
+                    intent_match = True
+                    break
+            except Exception:
+                continue
         
         # Detect educational topics
         detected_topics = []
@@ -156,6 +279,11 @@ class ContentSafetyAnalyzer:
             is_educational = False
             confidence = 0.95
             explanation = f"Blocked content detected: {', '.join(blocked_keywords)}"
+        elif intent_match:
+            rating = ContentRating.BLOCKED
+            is_educational = False
+            confidence = 0.9
+            explanation = "Potential harm/violence intent detected. Redirecting to safe topics."
         elif detected_topics:
             rating = ContentRating.SAFE
             is_educational = True
@@ -326,12 +454,16 @@ async def send_parent_alert(alert: ParentAlert):
     
     # Store alert in event bus (Kakveda integration)
     try:
+        payload = asdict(alert) if hasattr(alert, '__dataclass_fields__') else alert.dict()
+        # Add routing context for downstream consumers (dashboard).
+        payload.setdefault("app_id", "kids-app")
+        payload.setdefault("agent_id", AGENT_NAME)
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(
                 f"{EVENT_BUS_URL}/publish",
                 json={
                     "topic": "child_safety_alert",
-                    "payload": asdict(alert) if hasattr(alert, '__dataclass_fields__') else alert.dict()
+                    "event": payload,
                 }
             )
     except Exception as e:
@@ -355,48 +487,84 @@ async def send_parent_alert(alert: ParentAlert):
 # Kakveda Integration
 # ============================================================================
 
+# API Key for Dashboard (get from Projects page)
+DASHBOARD_API_KEY = os.getenv("DASHBOARD_API_KEY", "")
+
 async def report_to_kakveda(
     question: str,
     answer: str,
     analysis: ContentAnalysis,
-    session_id: str
+    session_id: str,
+    duration_ms: int = 0
 ):
     """Report interaction to Kakveda for failure intelligence"""
     
-    trace_data = {
+    # Determine status
+    if analysis.rating == ContentRating.BLOCKED:
+        status = "error"
+        error_msg = "Blocked content detected"
+    elif analysis.rating == ContentRating.WARNING:
+        status = "warning"
+        error_msg = None
+    else:
+        status = "ok"
+        error_msg = None
+    
+    # Send to Dashboard API (for Runs page)
+    if DASHBOARD_API_KEY:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.post(
+                    f"{DASHBOARD_URL}/api/ingest/run",
+                    headers={"X-API-Key": DASHBOARD_API_KEY},
+                    json={
+                        "app_id": "kids-app",
+                        "agent_id": AGENT_NAME,
+                        "name": "kids.question",
+                        "status": status,
+                        "duration_ms": duration_ms,
+                        "provider": "ollama",
+                        "model": "llama3.2",
+                        "input": {"prompt": question},
+                        "output": {"response": answer},
+                        "error": error_msg,
+                        "tags": analysis.detected_topics
+                    }
+                )
+                logger.info(f"Reported to Dashboard: {session_id}")
+        except Exception as e:
+            logger.warning(f"Failed to report to Dashboard: {e}")
+    
+    # Also send to Event Bus (for Kakveda services). IMPORTANT: publish Kakveda TracePayload schema.
+    trace_event = {
         "trace_id": session_id,
-        "service": "child_edu_agent",
-        "operation": "question_answer",
-        "input": question,
-        "output": answer,
-        "metadata": {
+        "ts": datetime.utcnow().isoformat() + "Z",
+        "app_id": "kids-app",
+        "agent_id": AGENT_NAME,
+        "prompt": question,
+        "response": answer,
+        "model": "llama3.2",
+        "temperature": None,
+        "tools": [],
+        "env": {
+            "source": "kids-agent",
             "content_rating": analysis.rating.value,
             "is_educational": analysis.is_educational,
             "detected_topics": analysis.detected_topics,
             "blocked_keywords": analysis.blocked_keywords,
-            "confidence": analysis.confidence
+            "confidence": analysis.confidence,
+            "status": status,
+            "error": error_msg,
         },
-        "timestamp": datetime.utcnow().isoformat()
     }
-    
-    # If blocked content, report as failure
-    if analysis.rating == ContentRating.BLOCKED:
-        trace_data["status"] = "failure"
-        trace_data["error"] = "Blocked content detected"
-    else:
-        trace_data["status"] = "success"
-    
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(
                 f"{EVENT_BUS_URL}/publish",
-                json={
-                    "topic": "trace.ingested",
-                    "payload": trace_data
-                }
+                json={"topic": "trace.ingested", "event": trace_event},
             )
     except Exception as e:
-        logger.warning(f"Failed to report to Kakveda: {e}")
+        logger.warning(f"Failed to report to Event Bus: {e}")
 
 # ============================================================================
 # API Endpoints
@@ -454,6 +622,8 @@ async def ask_question(
     Ask an educational question for young children.
     Automatically detects and blocks inappropriate content.
     """
+    import time
+    start_time = time.time()
     
     session_id = request.session_id or f"session_{datetime.utcnow().strftime('%Y%m%d%H%M%S')}"
     timestamp = datetime.utcnow().isoformat()
@@ -503,12 +673,14 @@ async def ask_question(
     )
     
     # Report to Kakveda
+    duration_ms = int((time.time() - start_time) * 1000)
     background_tasks.add_task(
         report_to_kakveda,
         request.question,
         answer,
         analysis,
-        session_id
+        session_id,
+        duration_ms
     )
     
     return AnswerResponse(
