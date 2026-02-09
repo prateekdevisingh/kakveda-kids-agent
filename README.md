@@ -6,6 +6,19 @@ An AI-powered educational assistant that provides age-appropriate answers while 
 
 ---
 
+## ⚡ 30-Second Setup
+
+```bash
+cd kakveda-kids-agent
+docker-compose up -d
+```
+
+Open: **http://localhost:8120** 🎉
+
+That's it! The agent runs completely standalone with no external dependencies.
+
+---
+
 ## ✨ Features
 
 - ✅ **Educational Q&A** - Age-appropriate answers for curious kids
@@ -18,72 +31,125 @@ An AI-powered educational assistant that provides age-appropriate answers while 
 
 ---
 
-## 🚀 Quick Start (Standalone)
+## 🚀 Two Deployment Modes
 
-### Option 1: Docker (Recommended)
-
-```bash
-# Clone the repo
-git clone https://github.com/prateekdevisingh/kakveda-kids-agent.git
-cd kakveda-kids-agent
-
-# Build and run
-docker build -t kakveda-kids .
-docker run -p 8120:8120 kakveda-kids
-```
-
-Open: **http://localhost:8120**
-
-> Note: If you run this alongside Kakveda, Ollama may already be running on `localhost:11434`.
-> The kids-agent Docker Compose setup does **not** bind Ollama to the host port by default to avoid port conflicts.
-
-### Option 2: Python
-
-```bash
-# Clone the repo
-git clone https://github.com/prateekdevisingh/kakveda-kids-agent.git
-cd kakveda-kids-agent
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run
-python app.py
-```
-
-Open: **http://localhost:8120**
-
-### Option 3: Docker Compose
+### **Mode 1: Standalone (Default)** ✨ Perfect for new customers
 
 ```bash
 docker-compose up -d
 ```
 
-This starts both Kakveda Kids Agent and Ollama (for LLM responses).
+- ✅ Works immediately with no external dependencies
+- ✅ Uses local Ollama instance (included)
+- ✅ Port: `8120`
+- ✅ No network configuration needed
+
+### **Mode 2: Integration with Kakveda Enterprise**
+
+```bash
+# Create .env file
+cat > .env << 'EOF'
+KAKVEDA_EXTERNAL_NETWORK=true
+KAKVEDA_NETWORK_NAME=kakveda-v1.0-enterprise_default
+AUTO_REGISTER=true
+EOF
+
+# Ensure kakveda-v1.0-enterprise is running first
+docker-compose up -d
+```
+
+- 🔗 Sends failure traces to central event bus
+- 📊 Auto-registers in Kakveda dashboard
+- 🤝 Optionally shares Ollama models
+- 📈 Monitored by Kakveda's failure intelligence
+
+**See [SETUP_GUIDE.md](./SETUP_GUIDE.md) for detailed integration instructions.**
 
 ---
 
-## 🔗 Integration with Kakveda-v1.0 (For Organizations)
+## 🔧 Configuration
 
-This guide explains how organizations can connect their custom agents with Kakveda's failure intelligence platform.
-
-### Understanding Docker Networks
-
-When you run `docker-compose up` in a folder, Docker creates a network:
-- **Folder**: `kakveda-v1.0` → **Network**: `kakveda-v10_default`
-- All services in docker-compose share this network
-- External agents must join this network to communicate
-
-### Step 1: Download and Start Kakveda-v1.0
+All settings via environment variables (no config files):
 
 ```bash
-# Clone the open-source project
-git clone https://github.com/prateekdevisingh/kakveda.git
-cd kakveda/kakveda-v1.0
+# Copy example config
+cp .env.example .env
 
-# Start all Kakveda services
+# Edit with your settings
+nano .env
+
+# Run with custom config
 docker-compose up -d
 ```
+
+**See [.env.example](./.env.example) for all options.**
+
+---
+
+## � Docker Compose Troubleshooting
+
+### Error: `KeyError: 'ContainerConfig'`
+
+This is a Docker Compose 1.29.2 metadata bug that occurs when containers are recreated. **Permanent fix:**
+
+```bash
+# Complete clean rebuild
+docker-compose down -v
+docker-compose up -d
+```
+
+**What this does:**
+- `down -v` = Removes containers, volumes, and network (clears corrupted metadata)
+- `up -d` = Recreates everything fresh from docker-compose.yml
+
+**This will NOT lose your data** - only Docker metadata. Use this whenever you hit this error.
+
+---
+
+## 🤖 Why Are My Old Agents Still Alive?
+
+When you register agents with Kakveda, here's what happens:
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  Agent Registration Lifecycle                                    │
+├──────────────────────────────────────────────────────────────────┤
+│  1. Agent Starts                                                 │
+│     └─ Sends: POST /register to Dashboard                        │
+│     └─ Dashboard stores in database with status=ACTIVE           │
+│                                                                  │
+│  2. Agent Running                                                │
+│     └─ Heartbeat every 30 seconds                                │
+│     └─ Dashboard updates: last_seen = now                        │
+│     └─ Status: ACTIVE + online indicator (🟢)                    │
+│                                                                  │
+│  3. Agent Stops/Crashes                                          │
+│     └─ No heartbeat received for 5 minutes                       │
+│     └─ Dashboard marks: status=INACTIVE                          │
+│     └─ Status: OFFLINE + red indicator (🔴)                      │
+│     └─ Record STAYS in database (not deleted)                    │
+│                                                                  │
+│  4. Agent Restarts                                               │
+│     └─ Sends register again                                      │
+│     └─ Dashboard REUSES old record                               │
+│     └─ Updates status back to ACTIVE                             │
+│     └─ Status: ONLINE + green indicator (🟢)                     │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+**Why agents don't disappear:**
+- ✅ Historical records matter (you need to see past agents)
+- ✅ Track agent versions and rollouts
+- ✅ Audit trail for compliance
+- ✅ Detect flapping (agents constantly crashing)
+
+**To remove an agent permanently:**
+- Admin Panel → Agents → Delete Agent ❌
+- Or: `DELETE /api/agents/{agent_id}` (API)
+
+---
+
+## �🔗 Integration with Kakveda-v1.0 (For Organizations)
 
 This starts:
 - **Event Bus** (event-bus:8100) - Central event router

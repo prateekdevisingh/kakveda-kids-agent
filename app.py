@@ -24,6 +24,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 # Configure logging
@@ -34,6 +35,15 @@ app = FastAPI(
     title="Child Education Agent",
     description="Safe educational Q&A for 3+ year children with parental alerts",
     version="0.1.0"
+)
+
+# Enable CORS for browser-based health checks and integrations
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Get template directory

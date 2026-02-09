@@ -45,11 +45,12 @@ services:
       - default
 
 networks:
-  # Kakveda stack network created by kakveda-v1.0 docker-compose.
-  # Ensure Kakveda is up first, or set KAKVEDA_NETWORK_NAME explicitly.
+  # Kakveda stack network (optional, for integration with main Kakveda stack).
+  # Set KAKVEDA_NETWORK_NAME to integrate with kakveda-v1.0-enterprise.
+  # By default, uses an internal network for standalone operation.
   kakveda:
-    external: true
-    name: ${KAKVEDA_NETWORK_NAME:-kakveda-v10_default}
+    external: ${KAKVEDA_EXTERNAL_NETWORK:-false}
+    name: ${KAKVEDA_NETWORK_NAME:-kakveda-kids-network}
 
 volumes:
   ollama_data:
